@@ -14,7 +14,7 @@
   - С Rhino: `rhino_adapter` (выбор, геометрия → `calc.ObjectCheck`, очистка копии STL), `ui` (окно Eto).
 - В конце docs/SPEC.md есть раздел «Изменения» — он важнее исходного текста.
 - `src/icons/` — SVG-иконки (light/dark) для проекта и команды; `src/shared/README.txt` — README для .yak (UTF-8 с BOM).
-- `installer/` — `install.py`, `uninstall.py`, `README.txt` (для пользователя). `tools/make_package.py` собирает `dist/JewelWeight-<version>.zip`. Это основной способ установки: псевдоним `JewelWeight` → `_-ScriptEditor _Run` на `%APPDATA%\JewelWeight\app`. Релиз: `gh release create v<версия> dist/...zip`.
+- `installer/` — `install.py`, `uninstall.py`, `README.txt` (для пользователя). `tools/make_package.py` собирает `dist/JewelWeight-Setup-<version>.py` (основной способ: один файл, все файлы зашиты в `_PAYLOAD`, перетащить во viewport Rhino 8.10+) и `dist/JewelWeight-<version>.zip`. Установщик кладёт программу в `%APPDATA%\JewelWeight\app`, создаёт псевдоним `JewelWeight` → `_-ScriptEditor _Run` и открывает панель `%APPDATA%\JewelWeight\JewelWeight.rui` (её генерирует `tools/make_rui.py` из `src/icons/toolbar/*.png`, ID фиксированные). Релиз: `gh release create v<версия> dist/...`.
 - `JewelWeight.rhproj` (корень) — проект ScriptEditor на будущее для .yak: хранит ID плагина, коммитить, не пересоздавать. Сборке .yak нужен Rhino с интернетом; на ПК пользователя его нет. Подробнее — [docs/BUILD.md](docs/BUILD.md).
 - `__version__` в `src/lib/jewelweight/__init__.py` = Version проекта ScriptEditor.
 - `tests/` — unittest для чистых модулей: `python -X utf8 -m unittest discover -s tests -v`.
@@ -24,7 +24,7 @@
 - Если не уверен в методе API, сверяться с developer.rhino3d.com; методы не выдумывать.
 - Логика отдельно от UI. В чистых модулях нельзя импортировать Rhino, Eto и scriptcontext.
 - Код совместим с Python 3.9: без `match` и без `X | None`.
-- Комментарии в коде на английском. Интерфейс на русском, кроме кнопки «SELECT OBJECTS».
+- Комментарии в коде на английском. Интерфейс полностью на русском (кнопка выбора — «ВЫБРАТЬ ОБЪЕКТЫ»).
 - Настройки и история в UTF-8; в настройках `schema_version` с миграцией; битый или неизвестный файл → бэкап и сброс к стандартным.
 - Работаем по фазам (см. SPEC). После каждой фазы остановиться и ждать «работает» или ошибку.
 - Коммит только после «работает». Без Co-Authored-By и любых упоминаний AI.

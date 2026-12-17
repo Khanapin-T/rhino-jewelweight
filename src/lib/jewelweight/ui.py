@@ -4,6 +4,7 @@ Dark theme colors come from theme.py. Buttons are drawn on Eto Drawables:
 native WPF buttons replace custom colors with their own on hover.
 """
 
+import time
 import traceback
 
 import clr
@@ -40,6 +41,10 @@ _FONT_FAMILY = "Segoe UI"
 _PAGE_CALC = "calc"
 _PAGE_SETTINGS = "settings"
 _STANDARD_NOTE = "среднее значение, уточните для своего сплава"
+
+# Temporary: print how long each click takes to the Rhino command line.
+_TIMING = False
+_last_click = [0.0]  # perf_counter() of the latest button release
 
 
 def focus_existing():
@@ -222,6 +227,7 @@ class _ColorButton(object):
         self._pressed = False
         self.control.Invalidate()
         if clicked:
+            _last_click[0] = time.perf_counter()
             # Run after Eto finishes this mouse event and releases mouse
             # capture; otherwise picking in the viewport would not get clicks.
             forms.Application.Instance.AsyncInvoke(System.Action(self._on_click))
@@ -281,6 +287,11 @@ class JewelWeightWindow(object):
         self._busy = False
         self._editing_id = None
         self._feed_width = -1
+        self._feed_stack = None
+        self._empty_hint = None
+        self._checks = {}  # str(object id) -> (runtime serial, ObjectCheck)
+        self._timing = {}
+        self._run_started = 0.0
         self._font_small = _font(8)
         self._font_bold = _font(9, bold=True)
         self._font_title = _font(10, bold=True)
@@ -362,7 +373,7 @@ class JewelWeightWindow(object):
         return _table([row], spacing=10)
 
     def _build_left(self):
-        select_button = _ColorButton("SELECT OBJECTS", theme.SELECT, self._on(self._select_objects),
+        select_button = _ColorButton("ВЫБРАТЬ ОБЪЕКТЫ", theme.SELECT, self._on(self._select_objects),
                                      height=_SELECT_BUTTON_HEIGHT, font=_font(10, bold=True))
         grid = _table([_row(*[self._metal_button(metal_id) for metal_id in row_ids])
                        for row_ids in metals.GOLD_GRID])
@@ -375,6 +386,9 @@ class JewelWeightWindow(object):
             _row(self._metal_button(metals.SILVER_ID)),
             _row(_label("Свой металл:", theme.TEXT_DIM, self._font_small)),
             _row(self._custom_scroll, scale_height=True),  # scrolls instead of growing the window
+            _row(_separator(vertical=False)),
+            _row(_ColorButton("Цена за печать", theme.PRINT_PRICE,
+                              self._on(self._calculate_print)).control),
         ])
         left.Width = _LEFT_WIDTH
         return left
@@ -406,19 +420,41 @@ class JewelWeightWindow(object):
     # --- message feed (chat-like: newest at the bottom) ---------------------
 
     def _render_feed(self):
-        rows = [_row(_spacer(), scale_height=True)]  # pushes messages down to the buttons
+        """Build the whole feed. Used on open and clear; _add only appends."""
+        stack = forms.StackLayout()
+        stack.Orientation = forms.Orientation.Vertical
+        stack.HorizontalContentAlignment = forms.HorizontalAlignment.Stretch
+        stack.Spacing = _SPACING
+        stack.Padding = drawing.Padding(8, 8, 2, 8)
+        # The expanding spacer pushes messages down to the buttons.
+        stack.Items.Add(forms.StackLayoutItem(_spacer(), True))
+        self._feed_stack = stack
+        self._empty_hint = None
         entries = self._history.entries
-        if not entries:
-            rows.append(_row(_label("Выберите объекты и нажмите кнопку металла.",
-                                    theme.TEXT_DIM, self._font_small)))
-        rows += [_row(self._message_card(entry)) for entry in entries]
-        table = _table(rows)
-        table.Padding = drawing.Padding(8, 8, 2, 8)
+        if entries:
+            self._append_cards(entries)
+        else:
+            self._empty_hint = forms.StackLayoutItem(
+                _label("Выберите объекты и нажмите кнопку металла.",
+                       theme.TEXT_DIM, self._font_small), False)
+            stack.Items.Add(self._empty_hint)
         if self._feed_width > 0:
-            table.Width = self._feed_width  # makes long messages wrap
-        table.SizeChanged += self._on_feed_content_resized
-        self._feed.Content = table
+            stack.Width = self._feed_width  # makes long messages wrap
+        stack.SizeChanged += self._on_feed_content_resized
+        self._feed.Content = stack
         self._scroll_feed_to_end()
+
+    def _append_cards(self, entries):
+        stack = self._feed_stack
+        if self._empty_hint is not None:
+            stack.Items.Remove(self._empty_hint)
+            self._empty_hint = None
+        for entry in entries:
+            stack.Items.Add(forms.StackLayoutItem(self._message_card(entry), False))
+        # Keep as many cards as the history keeps (item 0 is the spacer).
+        extra = stack.Items.Count - 1 - len(self._history.entries)
+        for _ in range(max(0, extra)):
+            stack.Items.RemoveAt(1)
 
     def _message_card(self, entry):
         style = theme.MESSAGES.get(entry["kind"], theme.MESSAGES[history.KIND_INFO])
@@ -447,9 +483,18 @@ class JewelWeightWindow(object):
                 self._feed.Content.Width = width
 
     def _add(self, block):
+        started = time.perf_counter()
         self._history.add_block(block)
-        self._render_feed()
+        new_entries = [{"kind": kind, "text": text} for kind, text in block if text]
+        if self._feed_stack is None:
+            self._render_feed()
+        else:
+            self._append_cards(new_entries)
+            self._scroll_feed_to_end()
+        feed_done = time.perf_counter()
         self._save_history()
+        self._timing["feed"] = self._timing.get("feed", 0.0) + feed_done - started
+        self._timing["save"] = self._timing.get("save", 0.0) + time.perf_counter() - feed_done
 
     def _save_history(self):
         try:
@@ -466,6 +511,7 @@ class JewelWeightWindow(object):
         self._render_custom_section()
         content = _table([
             _row(self._standard_host),
+            _row(self._build_print_section()),
             _row(self._custom_host),
             _row(self._build_editor()),
             _row(_spacer(), scale_height=True),
@@ -493,6 +539,48 @@ class JewelWeightWindow(object):
             _cell(_label("г/см³", theme.TEXT_DIM), False))
         note = _label(_STANDARD_NOTE, theme.TEXT_DIM, self._font_small)
         return _table([_row(line), _row(note)], spacing=1)
+
+    def _build_print_section(self):
+        price_box = _text_box(settings_mod.format_number(self._settings.print_price), width=70)
+        price_box.TextChanged += self._number_handler(
+            price_box, settings_mod.parse_print_price, self._settings.set_print_price)
+        density_box = _text_box(settings_mod.format_number(self._settings.print_density), width=70)
+        density_box.TextChanged += self._number_handler(
+            density_box, settings_mod.parse_print_density, self._settings.set_print_density)
+
+        def line(caption, box, suffix):
+            return _row(_hbox(
+                _cell(_label(caption, font=self._font_bold, width=150), False),
+                _cell(box, False),
+                _cell(_label(suffix, theme.TEXT_DIM), False),
+                _cell(_spacer(), True)))
+
+        note = _label("Граммы смолы = объём в см³ × плотность. 1 — это «1 см³ = 1 г».",
+                      theme.TEXT_DIM, self._font_small)
+        return _table([
+            _row(_label("Цена за печать", font=self._font_title)),
+            line("Цена за 1 г", price_box, "$"),
+            line("Плотность смолы", density_box, "г/см³"),
+            _row(note),
+        ], spacing=8)
+
+    def _number_handler(self, box, parse, apply):
+        """Live validation and autosave of a number field."""
+        def handler(sender, e):
+            try:
+                try:
+                    value = parse(box.Text)
+                except calc.UserError as err:
+                    box.BackgroundColor = _color(theme.INPUT_ERROR)
+                    box.ToolTip = str(err)
+                    return
+                box.BackgroundColor = _color(theme.INPUT)
+                box.ToolTip = ""
+                apply(value)
+                self._persist_settings()
+            except Exception:
+                self._report_internal_error()
+        return handler
 
     def _render_custom_section(self):
         rows = [_row(_label("Свои сплавы", font=self._font_title))]
@@ -653,6 +741,8 @@ class JewelWeightWindow(object):
         if self._busy:  # e.g. a metal button clicked while picking objects
             return
         self._busy = True
+        self._run_started = time.perf_counter()
+        self._timing = {}
         try:
             action(*args)
         except calc.UserError as err:
@@ -661,6 +751,18 @@ class JewelWeightWindow(object):
             self._report_internal_error()
         finally:
             self._busy = False
+            if _TIMING:
+                self._print_timing(action)
+
+    def _print_timing(self, action):
+        started = self._run_started
+        def ms(seconds):
+            return int(round(seconds * 1000))
+        parts = ["ожидание {0}".format(ms(started - _last_click[0]))]
+        parts += ["{0} {1}".format(name, ms(value)) for name, value in sorted(self._timing.items())]
+        parts.append("всего {0}".format(ms(time.perf_counter() - started)))
+        Rhino.RhinoApp.WriteLine("JewelWeight тайминг [{0}], мс: {1}".format(
+            getattr(action, "__name__", "?").lstrip("_"), ", ".join(parts)))
 
     def _report_internal_error(self):
         details = traceback.format_exc()
@@ -681,6 +783,10 @@ class JewelWeightWindow(object):
         self._object_ids = ids
         self._doc_serial = doc.RuntimeSerialNumber
         self._warned = set()
+        selected = set(str(object_id) for object_id in ids)
+        self._checks = {key: value for key, value in self._checks.items() if key in selected}
+        self._timing = {}  # picking time is the user's, not the program's
+        self._run_started = time.perf_counter()
 
         evaluation = self._evaluate(doc)
         if evaluation.problems:
@@ -695,6 +801,27 @@ class JewelWeightWindow(object):
 
     def _calculate(self, metal_id):
         metal = self._settings.get_metal(metal_id)
+        evaluation, notes = self._checked_evaluation()
+        if evaluation is None:
+            return
+        weight = calc.weight_grams(evaluation.volume_mm3, metal.density)
+        result = calc.format_result(metal.label, weight, len(evaluation.valid_ids))
+        self._add([(history.KIND_RESULT, result)] + notes)
+        Rhino.RhinoApp.WriteLine("JewelWeight: " + result)
+
+    def _calculate_print(self):
+        evaluation, notes = self._checked_evaluation()
+        if evaluation is None:
+            return
+        price = self._settings.print_price
+        grams, cost = calc.print_cost(evaluation.volume_mm3, self._settings.print_density, price)
+        result = calc.format_print_result(grams, cost, price, len(evaluation.valid_ids))
+        self._add([(history.KIND_RESULT, result)] + notes)
+        Rhino.RhinoApp.WriteLine("JewelWeight: " + result)
+
+    def _checked_evaluation(self):
+        """Re-check the selection. Returns (evaluation, notes), or (None, None)
+        after reporting problems in the feed."""
         if not self._object_ids:
             raise calc.UserError(calc.NO_SELECTION)
         doc = rhino_adapter.active_doc()
@@ -711,13 +838,9 @@ class JewelWeightWindow(object):
             notes.append((history.KIND_WARNING, calc.deleted_message(len(evaluation.deleted_ids))))
         if evaluation.problems:
             self._report_problems(doc, evaluation, notes)
-            return
+            return None, None
         notes += self._object_notes(evaluation)
-
-        weight = calc.weight_grams(evaluation.volume_mm3, metal.density)
-        result = calc.format_result(metal.label, weight, len(evaluation.valid_ids))
-        self._add([(history.KIND_RESULT, result)] + notes)
-        Rhino.RhinoApp.WriteLine("JewelWeight: " + result)
+        return evaluation, notes
 
     def _copy_last(self):
         text = self._history.last_result()
@@ -734,9 +857,13 @@ class JewelWeightWindow(object):
         self._save_history()
 
     def _evaluate(self, doc):
+        started = time.perf_counter()
         factor = rhino_adapter.mm3_factor(doc)
-        checks = [rhino_adapter.inspect_object(doc, object_id) for object_id in self._object_ids]
-        return calc.evaluate(checks, factor)
+        checks = [rhino_adapter.inspect_object(doc, object_id, self._checks)
+                  for object_id in self._object_ids]
+        result = calc.evaluate(checks, factor)
+        self._timing["объём"] = self._timing.get("объём", 0.0) + time.perf_counter() - started
+        return result
 
     def _report_problems(self, doc, evaluation, notes=()):
         rhino_adapter.highlight(doc, evaluation.problem_ids)

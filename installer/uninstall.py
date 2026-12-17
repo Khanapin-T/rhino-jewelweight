@@ -1,8 +1,8 @@
 #! python3
-"""JewelWeight uninstaller. Run in Rhino 8: ScriptEditor -> File -> Open -> Run.
+"""JewelWeight uninstaller for Rhino 8: drag onto a viewport, or run in ScriptEditor.
 
-Removes the JewelWeight command alias and the program folder. Settings and
-history (custom alloys, densities) are kept in %APPDATA%\\JewelWeight.
+Removes the JewelWeight command alias, toolbar and program folder. Settings
+and history (custom alloys, densities) are kept in %APPDATA%\\JewelWeight.
 """
 
 import os
@@ -10,6 +10,7 @@ import shutil
 
 ALIAS = "JewelWeight"
 APP_FOLDER_NAME = "app"
+RUI_NAME = "JewelWeight.rui"
 _WINDOW_STICKY_KEY = "JewelWeight.window"
 
 
@@ -30,6 +31,13 @@ def main():
         aliases.Delete(ALIAS)
 
     base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "JewelWeight")
+    rui = os.path.join(base, RUI_NAME)
+    toolbar_file = Rhino.RhinoApp.ToolbarFiles.FindByPath(rui)
+    if toolbar_file is not None:
+        toolbar_file.Close(False)
+    if os.path.isfile(rui):
+        os.remove(rui)
+
     app = os.path.join(base, APP_FOLDER_NAME)
     if os.path.isdir(app):
         shutil.rmtree(app)

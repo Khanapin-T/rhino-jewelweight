@@ -161,6 +161,29 @@ def weight_grams(volume_mm3, density_g_cm3):
     return Decimal(repr(raw)).quantize(_WEIGHT_STEP, rounding=ROUND_HALF_UP)
 
 
+_MONEY_STEP = Decimal("0.01")
+
+
+def print_cost(volume_mm3, resin_density, price_per_gram):
+    """(resin grams, price) for a 3D print, both rounded half-up to 0.01."""
+    grams = weight_grams(volume_mm3, resin_density)
+    cost = Decimal(repr(float(grams) * price_per_gram)).quantize(_MONEY_STEP, rounding=ROUND_HALF_UP)
+    return grams, cost
+
+
+def format_money(value):
+    """$17, $17.50, $1234.05: no cents when they are zero."""
+    amount = Decimal(repr(float(value))).quantize(_MONEY_STEP, rounding=ROUND_HALF_UP)
+    text = "{0:.2f}".format(amount)
+    return "$" + (text[:-3] if text.endswith(".00") else text)
+
+
+def format_print_result(grams, cost, price_per_gram, count):
+    """'Цена за печать: $28.22 (1.66 г × $17, 1 объект)'."""
+    return "Цена за печать: {0} ({1} г × {2}, {3})".format(
+        format_money(cost), grams, format_money(price_per_gram), count_objects(count))
+
+
 def plural_ru(count, forms=OBJECT_FORMS):
     """Russian noun form for a count: 1 объект, 2 объекта, 5 объектов."""
     n = abs(int(count)) % 100

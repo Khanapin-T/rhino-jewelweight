@@ -10,6 +10,8 @@
 - Релиз v1.0.0 с `JewelWeight-1.0.0.zip` в GitHub Releases (github.com/Khanapin-T/rhino-jewelweight, private).
 - 65 тестов логики проходят.
 
+- v1.1.0 (не закоммичено, ждёт проверки в Rhino): скорость — объём только Volume (без моментов), кеш проверки по RuntimeSerialNumber, лента дописывается (StackLayout) вместо пересборки; временный тайминг в командной строке (`ui._TIMING`). Установка — один файл `JewelWeight-Setup-1.1.0.py` (drag-and-drop) + автоматическая панель с кнопкой (`.rui`).
+
 ## Next steps
 - Проект завершён (кнопка на панели проверена пользователем). Возможные доработки: SubD → расчёт через ToBrep; автоматическое создание кнопки (.rui); сборка .yak на ПК с Rhino с интернетом.
 - Новая версия: поднять `__version__` → тесты → `python tools/make_package.py` → коммит, push → `gh release create v<версия> dist/...zip`.

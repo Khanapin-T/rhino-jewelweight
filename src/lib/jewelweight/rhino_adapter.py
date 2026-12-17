@@ -39,7 +39,9 @@ def pick_objects():
 
 
 def _volume(geometry):
-    props = rg.VolumeMassProperties.Compute(geometry)
+    # Volume only: the one-argument Compute also integrates first, second and
+    # product moments, which is several times slower on complex jewelry breps.
+    props = rg.VolumeMassProperties.Compute(geometry, True, False, False, False)
     return None if props is None else props.Volume
 
 
@@ -96,13 +98,30 @@ def _inspect_mesh(object_id, mesh):
         repaired_faces=removed)
 
 
-def inspect_object(doc, object_id):
-    """Collect closedness, manifoldness and signed volume of one object."""
+def inspect_object(doc, object_id, cache=None):
+    """Collect closedness, manifoldness and signed volume of one object.
+
+    cache: optional dict {str(id): (runtime serial, ObjectCheck)}. Rhino gives
+    an object a new RuntimeSerialNumber whenever it is edited, so a matching
+    serial means the geometry is unchanged and the slow check can be reused.
+    """
     rh_object = doc.Objects.FindId(object_id)
     if rh_object is None or rh_object.IsDeleted:
         return calc.ObjectCheck(object_id, calc.KIND_DELETED)
 
-    geometry = rh_object.Geometry
+    key = str(object_id)
+    serial = rh_object.RuntimeSerialNumber
+    if cache is not None:
+        cached = cache.get(key)
+        if cached is not None and cached[0] == serial:
+            return cached[1]
+    check = _inspect_geometry(object_id, rh_object.Geometry)
+    if cache is not None:
+        cache[key] = (serial, check)
+    return check
+
+
+def _inspect_geometry(object_id, geometry):
     if isinstance(geometry, rg.Extrusion):
         geometry = geometry.ToBrep(False)
 

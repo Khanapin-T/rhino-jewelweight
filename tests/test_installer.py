@@ -62,6 +62,33 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             installer.copy_app(self.folder, os.path.join(self.folder, "JewelWeight"))
 
+    def test_setup_file_unpacks_program_and_toolbar(self):
+        path = make_package.build_setup(self.folder)
+        spec = importlib.util.spec_from_file_location("jw_setup", path)
+        setup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(setup)
+        out = os.path.join(self.folder, "unpacked")
+        setup.unpack(setup._PAYLOAD, out)
+        for expected in ("app/commands/JewelWeight.py", "app/lib/jewelweight/ui.py",
+                         "app/uninstall.py", "JewelWeight.rui"):
+            self.assertTrue(os.path.isfile(os.path.join(out, *expected.split("/"))), expected)
+
+    def test_rui_has_one_button_running_the_command(self):
+        import xml.etree.ElementTree as ET
+        import make_rui
+        root = ET.fromstring(make_rui.build_rui())
+        self.assertEqual(root.find("macros/macro_item/script").text, "! JewelWeight")
+        macro_id = root.find("macros/macro_item").get("guid")
+        self.assertEqual(root.find("tool_bars/tool_bar/tool_bar_item/left_macro_id").text, macro_id)
+        bitmap_id = root.find("macros/macro_item").get("bitmap_id")
+        for tag in ("small_bitmap", "normal_bitmap", "large_bitmap"):
+            self.assertEqual(root.find("bitmaps/" + tag + "/bitmap_item").get("guid"), bitmap_id)
+
+    def test_unpack_refuses_paths_outside_folder(self):
+        installer = load_installer()
+        with self.assertRaises(ValueError):
+            installer.unpack({"../evil.py": ""}, os.path.join(self.folder, "x"))
+
     def test_alias_macro_runs_installed_command(self):
         installer = load_installer()
         macro = installer.command_macro(r"C:\Users\X\AppData\Roaming\JewelWeight\app")

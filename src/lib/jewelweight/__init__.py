@@ -6,7 +6,7 @@ Rhino-dependent modules: rhino_adapter, ui.
 """
 
 # Keep equal to the Version in the ScriptEditor project (docs/BUILD.md).
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # Dependencies first, so reloaded modules see fresh versions of what they use.
 _RELOAD_ORDER = ("compat", "metals", "calc", "history", "theme", "settings", "storage",

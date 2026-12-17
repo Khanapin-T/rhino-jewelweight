@@ -31,6 +31,7 @@ DANGER = _flat((122, 42, 42), _WHITE)
 TAB_ACTIVE = _flat((66, 66, 66), _WHITE)
 TAB_INACTIVE = _flat(BACKGROUND, (165, 165, 165), border=(66, 66, 66))
 CUSTOM_ALLOY = _flat((60, 92, 124), _WHITE)
+PRINT_PRICE = _flat((241, 226, 230), _DARK_TEXT)  # light pink
 
 # 585 uses a light tint of the alloy color, 750 a stronger one.
 METALS = {

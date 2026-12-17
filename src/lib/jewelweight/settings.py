@@ -19,6 +19,18 @@ DENSITY_ERROR = ("Плотность — число от {0:g} до {1:g} г/с�
 
 _STANDARD_IDS = frozenset(metal.id for metal in metals.DEFAULT_METALS)
 
+# 3D print price: dollars per gram of resin. Grams = cm3 x resin density;
+# density 1.0 means "1 cm3 counts as 1 g", as the workshop prices it.
+PRINT_PRICE_DEFAULT = 17.0
+PRINT_PRICE_MAX = 100000.0
+PRINT_DENSITY_DEFAULT = 1.0
+PRINT_DENSITY_MIN = 0.5
+PRINT_DENSITY_MAX = 3.0
+
+PRINT_PRICE_ERROR = "Цена — число больше 0, например 17 или 17,5."
+PRINT_DENSITY_ERROR = ("Плотность смолы — число от {0:g} до {1:g} г/см³, например 1 или 1,17."
+                       .format(PRINT_DENSITY_MIN, PRINT_DENSITY_MAX))
+
 
 def parse_density(text):
     """Parse a density typed by the user; accepts a dot or a comma."""
@@ -30,6 +42,40 @@ def parse_density(text):
     if not _is_valid_density(value):
         raise calc.UserError(DENSITY_ERROR)
     return value
+
+
+def _parse_number(text, valid, error):
+    value_text = (text or "").strip().replace(",", ".")
+    try:
+        value = float(value_text)
+    except ValueError:
+        raise calc.UserError(error)
+    if not valid(value):
+        raise calc.UserError(error)
+    return value
+
+
+def _is_valid_print_price(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and 0 < value <= PRINT_PRICE_MAX)
+
+
+def _is_valid_print_density(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and PRINT_DENSITY_MIN <= value <= PRINT_DENSITY_MAX)
+
+
+def parse_print_price(text):
+    return _parse_number(text, _is_valid_print_price, PRINT_PRICE_ERROR)
+
+
+def parse_print_density(text):
+    return _parse_number(text, _is_valid_print_density, PRINT_DENSITY_ERROR)
+
+
+def format_number(value):
+    """Short form for a typed value: 17, 17.5, 1.17."""
+    return "{0:.4f}".format(value).rstrip("0").rstrip(".")
 
 
 def format_density(value):
@@ -49,9 +95,24 @@ def _is_valid_density(value):
 
 
 class Settings(object):
-    def __init__(self, density_overrides=None, custom_alloys=None):
+    def __init__(self, density_overrides=None, custom_alloys=None,
+                 print_price=PRINT_PRICE_DEFAULT, print_density=PRINT_DENSITY_DEFAULT):
         self._overrides = dict(density_overrides or {})
         self._custom = list(custom_alloys or [])
+        self.print_price = float(print_price)
+        self.print_density = float(print_density)
+
+    # --- 3D print price ------------------------------------------------------
+
+    def set_print_price(self, value):
+        if not _is_valid_print_price(value):
+            raise calc.UserError(PRINT_PRICE_ERROR)
+        self.print_price = float(value)
+
+    def set_print_density(self, value):
+        if not _is_valid_print_density(value):
+            raise calc.UserError(PRINT_DENSITY_ERROR)
+        self.print_density = float(value)
 
     # --- queries ------------------------------------------------------------
 
@@ -135,6 +196,8 @@ class Settings(object):
                 {"id": a.id, "name": a.name, "fineness": a.fineness, "density": a.density}
                 for a in self._custom
             ],
+            "print_price": self.print_price,
+            "print_density": self.print_density,
         }
 
     @classmethod
@@ -146,7 +209,13 @@ class Settings(object):
             for metal_id, value in raw_overrides.items():
                 if metal_id in _STANDARD_IDS and _is_valid_density(value):
                     overrides[metal_id] = float(value)
-        result = cls(overrides)
+        # Keys added in v1.1; files from v1.0 simply get the defaults.
+        price = data.get("print_price")
+        density = data.get("print_density")
+        result = cls(overrides,
+                     print_price=price if _is_valid_print_price(price) else PRINT_PRICE_DEFAULT,
+                     print_density=(density if _is_valid_print_density(density)
+                                    else PRINT_DENSITY_DEFAULT))
 
         raw_alloys = data.get("custom_alloys")
         for item in raw_alloys if isinstance(raw_alloys, list) else []:
